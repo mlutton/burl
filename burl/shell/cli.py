@@ -52,6 +52,34 @@ def _errors(loaded):
     return hooks.error_report(files.recorded_errors((loaded.folder, loaded.default)))
 
 
+def _load(folder):
+    """files.load_states, or None, said, when the folder cannot be read."""
+    try:
+        return files.load_states(folder)
+    except PermissionError:
+        print("the flags folder cannot be read")
+        return None
+
+
+def _read_transcript(paths):
+    """(bytes of the first path that holds any, "") or (None, what is wrong with the file, "" for none)."""
+    why = ""
+    for path in paths:
+        try:
+            data = files.read_file(path, files.TRANSCRIPT_LIMIT)
+        except FileNotFoundError:
+            continue
+        except files.TooLarge:
+            why = f"is over the {files.TRANSCRIPT_LIMIT // (1024 * 1024)} MB limit"
+        except (OSError, ValueError, files.Unreadable):
+            why = "cannot be read"
+        else:
+            if data:
+                return data, ""
+            why = why or "is empty"
+    return None, why
+
+
 def _pick(args, states):
     known = {s.session for s in states} | files.transcript_ids(os.path.expanduser("~"))
     session, why = review.pick(args.session, os.environ.get("CLAUDE_CODE_SESSION_ID"), sorted(known))
@@ -75,42 +103,46 @@ def do_settings(args, loaded):
 
 
 def do_show(args, loaded):
-    states, _ = files.load_states(loaded.folder)
+    stored = _load(loaded.folder)
+    states = stored[0] if stored else []
     session = _pick(args, states)
     state = next((s for s in states if s.session == session), None)
     paths = [state.path] if state else []
     paths.append(files.find_transcript(session, os.path.expanduser("~")))
-    found = (files.read_or_none(p, files.TRANSCRIPT_LIMIT) for p in paths if p)
-    data = next((d for d in found if d), None)  # an empty file holds nothing to show
+    data, why = _read_transcript([p for p in paths if p])
     if data:
         transcript = read_transcript(data)
     elif state:
-        print("the transcript is gone or cannot be read: stored flags only, without detail or messages")
+        print(f"the transcript {why or 'is gone'}: stored flags only, without detail or messages")
         transcript = Transcript(state.flags, [], None, state.last_at, state.skipped)
     else:
-        raise Refusal(f"no transcript and no stored flags for session {session}")
+        flags = "there are no stored flags" if stored else "the stored flags cannot be read"
+        found = f"the transcript of session {session} {why}" if why else f"no transcript for session {session}"
+        raise Refusal(f"{found}, and {flags}")
     sys.stdout.write(review.show_text(session, transcript, files.reviewed_at(loaded.folder, session)))
     for line in _errors(loaded):
         print(line)
 
 
 def do_done(args, loaded):
-    states, _ = files.load_states(loaded.folder)
+    stored = _load(loaded.folder)
+    states = stored[0] if stored else []
     session = _pick(args, states)
     if session not in {s.session for s in states} and not files.find_transcript(session, os.path.expanduser("~")):
-        raise Refusal(f"no transcript and no stored flags for session {session}")
+        flags = "there are no stored flags" if stored else "the stored flags cannot be read"
+        raise Refusal(f"no transcript for session {session}, and {flags}")
     now = review.stamp(_now())
-    files.write_file(loaded.folder, f"{session}.reviewed", now.encode() + b"\n")
+    try:
+        files.write_file(loaded.folder, f"{session}.reviewed", now.encode() + b"\n")
+    except OSError as error:
+        raise Refusal(f"the flags folder {loaded.folder} cannot be written: {type(error).__name__}")
     print(f"session {session} is reviewed up to {now}")
 
 
 def do_pending(args, loaded):
-    try:
-        states, reviewed = files.load_states(loaded.folder)
-    except PermissionError:
-        print("the flags folder cannot be read")
-        states, reviewed = [], {}
-    else:
+    stored = _load(loaded.folder)
+    states, reviewed = stored or ([], {})
+    if stored:
         found = review.pending(states, reviewed, _now())
         print("\n".join(review.session_line(*p) for p in found) or "no session waits for a review")
     line = review.skipped_line(states)

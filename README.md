@@ -4,7 +4,7 @@ burl says what happened in a coding-agent session (Claude Code) and what to fix.
 
 - A hook flags friction while a session runs: a call that was refused, denied, failed or repeated, and an interruption.
 - A command shows a session's flags and the messages you typed in it.
-- A skill, `/session-review`, turns those into at most five findings and asks you yes, later or no on each.
+- A skill, `/session-review`, turns those into at most five findings. When you have named where fixes go, it asks you yes, later or no on each.
 
 The reader has not yet run on a real transcript. The first real review is the test.
 
@@ -61,6 +61,7 @@ The flags folder is `flags.folder`, else `$XDG_STATE_HOME/burl`, else `~/.local/
 - It calls no model, makes no network request and starts no process.
 - An error is recorded as one line in `errors.log` in the flags folder: time, event, the kind of error, and the burl file and line. No message, transcript path or input text. The newest 50 are kept, for 30 days at most. An `errors.log` there that holds anything else is left as it is, and nothing is recorded.
 - `show` and `pending` show recorded errors. `pending` and `settings` say when the flags folder cannot be written, since then nothing could be recorded.
+- A transcript over 100 MB is not read: the hook records `transcript-too-large`, and `show` says so and prints the stored flags, if there are any.
 - When the settings cannot be used, the error goes to the default flags folder.
 - In a headless session (`$CLAUDE_CODE_ENTRYPOINT` starts with `sdk`), and in one where a variable named in `flags.skip_when_set` is set, the hook does nothing.
 
@@ -89,7 +90,7 @@ Needs Python 3.12 or later as `python3`. Nothing else.
    {
      "hooks": {
        "Stop": [
-         {"hooks": [{"type": "command", "command": "/absolute/path/to/burl/bin/session-friction", "timeout": 10}]}
+         {"hooks": [{"type": "command", "command": "/absolute/path/to/burl/bin/session-friction", "timeout": 30}]}
        ],
        "SessionStart": [
          {"hooks": [{"type": "command", "command": "/absolute/path/to/burl/bin/session-friction", "timeout": 10}]}

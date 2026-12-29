@@ -57,16 +57,16 @@ Merge candidates with one cause. For each finding, settle:
 
 Show at most five findings, improvements included, costliest first, each in two or three
 lines: what happened, the proposed fix, small or large, and whether it was seen before (when
-that could be searched). Say how many you left out. Ask for yes, later or no on each, and say
-beforehand what each answer will do (step 4). With nothing worth the user's time, say so and
-go to step 5.
+that could be searched). Say how many you left out. With nothing worth the user's time, say so
+and go to step 5.
+
+When `settings` says `fixes: none set`, or the command cannot run or refuses, showing the
+findings is all: do not ask for yes, later or no, or for a target. Go to step 5. Otherwise ask
+for yes, later or no on each, and say beforehand what each answer will do (step 4).
 
 ## 4. Act on the answers
 
-**When `settings` says `fixes: none set`, or the command cannot run or refuses:** show the
-findings and open nothing. Do not ask for a target. Keep nothing, and go to step 5.
-
-Otherwise, open something only for each yes:
+Open something only for each yes:
 
 - **Yes, small:** all of them together in one pull request in the repository `settings`
   names, by that repository's own agent rules. The user merges it.

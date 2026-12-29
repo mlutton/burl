@@ -8,7 +8,7 @@ import stat
 
 from burl.core import hooks, review
 
-TRANSCRIPT_LIMIT = 200 * 1024 * 1024
+TRANSCRIPT_LIMIT = 100 * 1024 * 1024  # read well within the Stop hook's timeout
 STATE_LIMIT = 1024 * 1024
 ERRORS_FILE = "errors.log"
 OURS_RX = re.compile(review.ID_RX.pattern + r"\.(json|reviewed)|\.incoming\.[0-9a-f]{16}\.tmp")

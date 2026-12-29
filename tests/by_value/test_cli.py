@@ -4,6 +4,8 @@ Each test runs the real files with a stand-in HOME, never the caller's. Times ar
 the clock here, since which sessions wait for a review depends on their age.
 """
 
+import contextlib
+import io
 import json
 import os
 import shutil
@@ -14,8 +16,11 @@ import tempfile
 import unittest
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from unittest import mock
 
 import testenv
+from burl.core.transcript import KNOWN_TYPES
+from burl.shell import cli, files, hook
 from examples import OTHER, SESSION, lines, said, session
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -293,6 +298,37 @@ class Hook(Base):
 
 
 class Launcher(Base):
+    def test_the_fallback_leaves_another_programs_error_file_alone(self):
+        path = self.broken("raise RuntimeError\n")
+        self.store.mkdir(parents=True)
+        ours = "2040-01-01T00:00:00.000Z Stop settings burl/x.py:1"
+        for theirs in (b"2040-01-01 other app: something broke\n", f"{ours}\nmore\n".encode(),
+                       f"{ours}\r\n".encode(), b"\xff\n", f"{ours}\n".encode() * 30_000):
+            with self.subTest(theirs=theirs[:60]):
+                (self.store / "errors.log").write_bytes(theirs)
+                self.hook("", path=path)
+                self.assertEqual((self.store / "errors.log").read_bytes(), theirs)
+        (self.store / "errors.log").unlink()
+        os.mkfifo(self.store / "errors.log")
+        self.hook("", path=path)
+        self.assertTrue(stat.S_ISFIFO((self.store / "errors.log").stat().st_mode))
+
+    def test_the_fallback_keeps_the_newest_50(self):
+        path = self.broken("raise RuntimeError\n")
+        self.store.mkdir(parents=True)
+        old = [f"2040-01-01T00:00:00.000Z Stop settings burl/x.py:{n}" for n in range(1, 61)]
+        (self.store / "errors.log").write_text("".join(line + "\n" for line in old))
+        self.hook("", path=path)
+        kept = self.errors()
+        self.assertEqual((len(kept), kept[0]), (50, old[11]))
+        self.assertIn("RuntimeError", kept[-1])
+
+    def test_the_fallback_writes_nothing_inside_a_repository(self):
+        path = self.broken("raise RuntimeError\n")
+        (self.tmp / ".git").mkdir()
+        self.hook("", path=path)
+        self.assertFalse((self.tmp / ".local").exists())
+
     def broken(self, package_text):
         """A copy of the hook beside a burl package that fails on import."""
         copy = self.tmp / "copy"
@@ -403,3 +439,127 @@ class Cli(Base):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class InProcess(Base):
+    """What a test must force: a small limit, a failing function, or a folder that may not be
+    listed or written (made by patching, since root may do both whatever the mode says)."""
+
+    def setUp(self):
+        super().setUp()
+        patched = mock.patch.dict(os.environ, testenv.env(self.tmp), clear=True)
+        patched.start()
+        self.addCleanup(patched.stop)
+
+    def main(self, *args, code=0):
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            done = cli.main(list(args))
+        self.assertEqual(done, code, err.getvalue() + out.getvalue())
+        return out.getvalue() + err.getvalue()
+
+    def run_hook(self, session_id=SESSION):
+        event = {"hook_event_name": "Stop", "session_id": session_id,
+                 "transcript_path": str(self.project / f"{session_id}.jsonl")}
+        return hook.run(io.BytesIO(json.dumps(event).encode()), dict(os.environ))
+
+    def forbid(self, name):
+        """os.<name> raises PermissionError for the flags folder and what is in it."""
+        real = getattr(os, name)
+
+        def refuse(path=".", *args, **kwargs):
+            if str(path).startswith(str(self.store)):
+                raise PermissionError(13, "Permission denied")
+            return real(path, *args, **kwargs)
+
+        return mock.patch.object(os, name, refuse)
+
+    def test_show_goes_on_when_the_flags_folder_cannot_be_read(self):
+        self.put()
+        self.store.mkdir(parents=True)
+        with self.forbid("listdir"):
+            out = self.main("show", SESSION)
+        self.assertIn("the flags folder cannot be read", out)
+        self.assertIn("flags: 3 failed", out)
+
+    def test_show_does_not_say_there_are_no_flags_it_could_not_read(self):
+        self.store.mkdir(parents=True)
+        with self.forbid("listdir"):
+            out = self.main("show", SESSION, code=1)
+        self.assertIn("the stored flags cannot be read", out)
+
+    def test_done_is_refused_when_the_flags_folder_cannot_be_written(self):
+        self.put()
+        self.store.mkdir(parents=True)
+        for names in (("open",), ("open", "listdir")):
+            with self.subTest(forbidden=names), self.forbid(names[0]), self.forbid(names[-1]):
+                out = self.main("done", SESSION, code=1)
+                self.assertIn("refused, nothing was written: the flags folder", out)
+                self.assertIn("cannot be written", out)
+        self.assertEqual(self.stored(), [])
+
+    def test_pending_says_when_the_flags_folder_cannot_be_read(self):
+        self.store.mkdir(parents=True)
+        with self.forbid("listdir"):
+            out = self.main("pending")
+        self.assertIn("the flags folder cannot be read", out)
+        self.assertNotIn("no session waits", out)
+
+    def test_show_says_why_a_transcript_that_is_there_was_not_read(self):
+        self.put()
+        os.mkfifo(self.project / f"{OTHER}.jsonl")
+        with mock.patch.object(files, "TRANSCRIPT_LIMIT", 10):
+            out = self.main("show", SESSION, code=1)
+        self.assertIn("is over the", out)
+        self.assertNotIn("no transcript", out)
+        # a pipe is not found as a transcript, so only a stored path reaches it
+        self.store.mkdir(parents=True)
+        record = {"version": 1, "session": OTHER, "transcript": str(self.project / f"{OTHER}.jsonl"),
+                  "last_at": self.yesterday, "skipped": 1, "flags": []}
+        (self.store / f"{OTHER}.json").write_text(json.dumps(record))
+        out = self.main("show", OTHER)
+        self.assertIn("the transcript cannot be read: stored flags only", out)
+
+    def test_a_transcript_over_the_limit_is_recorded_as_too_large(self):
+        self.put()
+        self.assertEqual(files.TRANSCRIPT_LIMIT, 100 * 1024 * 1024)
+        with mock.patch.object(files, "TRANSCRIPT_LIMIT", 10):
+            self.run_hook()
+        self.assertEqual([line.split()[2] for line in self.errors()], ["transcript-too-large"])
+        self.assertEqual(self.stored(), ["errors.log"])
+
+    def test_an_unexpected_exception_records_its_class_and_no_message(self):
+        self.put()
+        with mock.patch.object(hook, "read_transcript", side_effect=RuntimeError("a private message")):
+            self.assertEqual(self.run_hook(), b"")
+        self.assertRegex(self.errors()[0], r"Z Stop RuntimeError burl/shell/hook\.py:\d+$")
+        self.assertNotIn("private", (self.store / "errors.log").read_text())
+
+
+class Claims(Base):
+    def test_the_known_line_types(self):
+        self.assertEqual(KNOWN_TYPES, (
+            "assistant", "user", "attachment", "system", "summary", "custom-title", "ai-title", "agent-name",
+            "last-prompt", "queue-operation", "file-history-snapshot", "progress", "permission-mode", "mode",
+            "pr-link"))
+
+    def test_a_link_to_a_subfolder_of_a_repository_is_inside_it(self):
+        (self.tmp / "repository" / ".git").mkdir(parents=True)
+        (self.tmp / "repository" / "sub").mkdir()
+        os.symlink(self.tmp / "repository" / "sub", self.tmp / "link")
+        self.assertTrue(files.in_repository(str(self.tmp / "link" / "flags")))
+
+    def test_the_skill_names_the_line_that_says_nothing_is_to_be_opened(self):
+        said_by_command = self.cli("settings").splitlines()[-1].partition(";")[0]
+        self.assertEqual(said_by_command, "fixes: none set")
+        skill = (ROOT / "skills" / "session-review" / "SKILL.md").read_text()
+        asking = skill.partition("## 3. Ask")[2].partition("## 4.")[0]
+        self.assertIn(f"`{said_by_command}`", asking)
+
+    def test_the_install_steps_give_the_stop_hook_time_and_name_the_limit(self):
+        readme = (ROOT / "README.md").read_text()
+        for event, seconds in (("Stop", 30), ("SessionStart", 10)):
+            with self.subTest(event=event):
+                block = readme.partition(f'"{event}": [')[2].partition("]}")[0]
+                self.assertIn(f'"timeout": {seconds}', block)
+        self.assertIn("100 MB", readme)

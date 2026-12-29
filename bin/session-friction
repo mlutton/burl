@@ -5,10 +5,15 @@ Every path exits 0 with nothing on standard error; standard output holds only th
 """
 
 import os
+import re
 import sys
 import time
 
 sys.dont_write_bytecode = True  # no __pycache__ in the clone
+
+# The shape of an error line, as burl.core.hooks.ERROR_RX has it.
+ERROR_RX = re.compile(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z [A-Za-z]{1,40} [A-Za-z_][A-Za-z0-9_-]{0,79} "
+                      r"(?:burl|bin)(?:/[A-Za-z0-9_.-]+)*:\d{1,7}", re.ASCII)
 
 
 def fallback(error):
@@ -26,12 +31,17 @@ def fallback(error):
     os.makedirs(folder, mode=0o700, exist_ok=True)
     log, tmp = os.path.join(folder, "errors.log"), os.path.join(folder, f".incoming.{os.urandom(8).hex()}.tmp")
     old = []
-    if os.path.isfile(log):
-        with open(log, encoding="ascii", errors="replace") as f:
-            old = f.readlines()[-49:]
+    if os.path.lexists(log):
+        if not os.path.isfile(log):
+            return
+        with open(log, "rb") as f:
+            data = f.read(1024 * 1024 + 1)
+        old = [text for text in data.decode("ascii", "replace").split("\n") if text]
+        if len(data) > 1024 * 1024 or not all(map(ERROR_RX.fullmatch, old)):
+            return  # another program's file is left as it is
     with os.fdopen(os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w", encoding="ascii",
                    errors="replace") as f:
-        f.writelines(old + [line])
+        f.writelines([text + "\n" for text in old[-49:]] + [line])
     os.replace(tmp, log)
 
 
