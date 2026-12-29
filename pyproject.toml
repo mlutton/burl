@@ -1,0 +1,13 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "burl"
+version = "0.0.0"
+description = "Say what happened in a coding-agent session and what to fix."
+requires-python = ">=3.12"
+dependencies = []
+
+[tool.setuptools]
+packages = ["burl", "burl.core", "burl.shell"]

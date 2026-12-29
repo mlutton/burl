@@ -1,0 +1,19 @@
+# Settings for burl. Copy to ~/.config/burl/settings.toml (or to $XDG_CONFIG_HOME/burl/settings.toml,
+# or anywhere and name it in $BURL_SETTINGS) and remove the leading "#" from the lines you want.
+# With no settings file, burl stores flags in ~/.local/state/burl and the skill opens nothing.
+
+#[flags]
+# Where flags are stored: an absolute path, or one that starts with ~/. It must be outside every
+# repository.
+#folder = "~/.local/state/burl"
+# The hook does nothing in a session where one of these is set and not empty, such as a
+# variable your launcher sets for sessions nobody talks in.
+#skip_when_set = ["SOME_VARIABLE"]
+
+#[fixes]
+# Where the skill opens tickets and pull requests.
+#repository = "<owner>/<name>"
+# Put on each ticket.
+#labels = ["from-review"]
+# Given one JSON object on standard input for each finding you answer "later".
+#note_command = ["/path/to/program", "argument"]
