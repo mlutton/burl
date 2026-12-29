@@ -108,6 +108,15 @@ def _errors_text(folder):
     return data.decode("ascii", "replace")
 
 
+def errors_file_is_ours(folder):
+    """Whether errors.log in the folder may be written: it is absent, or holds only error lines."""
+    path = os.path.join(folder, ERRORS_FILE)
+    if not os.path.lexists(path):
+        return True
+    data = read_or_none(path, STATE_LIMIT)
+    return data is not None and hooks.ours(data.decode("ascii", "replace"))
+
+
 def recorded_errors(folders):
     """The error lines of the folders; a folder inside a repository holds none of ours."""
     lines = []
@@ -118,7 +127,8 @@ def recorded_errors(folders):
 
 
 def record_error(folder, line):
-    write_file(folder, ERRORS_FILE, hooks.with_error(_errors_text(folder), line).encode("ascii"))
+    if errors_file_is_ours(folder):
+        write_file(folder, ERRORS_FILE, hooks.with_error(_errors_text(folder), line).encode("ascii"))
 
 
 def prune(folder, now):
@@ -135,7 +145,7 @@ def prune(folder, now):
     except (FileNotFoundError, NotADirectoryError):  # no folder yet, or another session deleted a file
         pass
     path = os.path.join(folder, ERRORS_FILE)
-    if os.path.isfile(path):
+    if os.path.isfile(path) and errors_file_is_ours(folder):
         text = _errors_text(folder)
         kept = hooks.without_old_errors(text, now)
         if kept != text:
@@ -145,12 +155,39 @@ def prune(folder, now):
                 os.unlink(path)
 
 
-def find_transcript(session, user_dir):
-    """The path of a session's own transcript under Claude Code's folder, or None."""
+def _projects(user_dir):
+    """The folders under Claude Code's folder that hold transcripts."""
     base = os.path.join(user_dir, ".claude", "projects")
     try:
-        projects = sorted(os.listdir(base))
+        names = sorted(os.listdir(base))
     except OSError:
-        return None
-    paths = [os.path.join(base, p, f"{session}.jsonl") for p in projects if re.match(r"\w|-", p)]
+        return []
+    return [os.path.join(base, n) for n in names if re.match(r"\w|-", n)]
+
+
+def transcript_ids(user_dir):
+    """The ids of the sessions that have a transcript."""
+    found = set()
+    for project in _projects(user_dir):
+        try:
+            names = os.listdir(project)
+        except OSError:
+            continue
+        for name in names:
+            session, _, kind = name.partition(".")
+            if kind == "jsonl" and review.ID_RX.fullmatch(session):
+                found.add(session)
+    return found
+
+
+def find_transcript(session, user_dir):
+    """The path of a session's own transcript under Claude Code's folder, or None."""
+    paths = [os.path.join(p, f"{session}.jsonl") for p in _projects(user_dir)]
     return next((p for p in paths if os.path.isfile(p)), None)
+
+
+def remove_state(folder, session):
+    try:
+        os.unlink(os.path.join(folder, f"{session}.json"))
+    except (FileNotFoundError, NotADirectoryError):
+        pass

@@ -38,14 +38,23 @@ def _now():
     return datetime.datetime.now(datetime.timezone.utc)
 
 
+def _cannot_record(folder):
+    """Why the hook could record nothing in the flags folder, or None."""
+    if not files.can_write(folder):
+        return "the flags folder cannot be written: the hook can record nothing"
+    if not files.errors_file_is_ours(folder):
+        return "errors.log in the flags folder is not burl's: the hook can record no error"
+    return None
+
+
 def _errors(loaded):
     """The default folder too: the hook records there when the settings cannot be used."""
     return hooks.error_report(files.recorded_errors((loaded.folder, loaded.default)))
 
 
 def _pick(args, states):
-    session, why = review.pick(args.session, os.environ.get("CLAUDE_CODE_SESSION_ID"),
-                               [s.session for s in states])
+    known = {s.session for s in states} | files.transcript_ids(os.path.expanduser("~"))
+    session, why = review.pick(args.session, os.environ.get("CLAUDE_CODE_SESSION_ID"), sorted(known))
     if why:
         raise Refusal(why)
     return session
@@ -55,8 +64,8 @@ def do_settings(args, loaded):
     values = loaded.settings
     print(f"settings file: {loaded.path or 'none'}")
     print(f"flags folder: {loaded.folder}")
-    if not files.can_write(loaded.folder):
-        print("the flags folder cannot be written: the hook can record nothing")
+    if _cannot_record(loaded.folder):
+        print(_cannot_record(loaded.folder))
     if not values.repository:
         print("fixes: none set; show the findings and open nothing")
         return
@@ -72,8 +81,8 @@ def do_show(args, loaded):
     paths = [state.path] if state else []
     paths.append(files.find_transcript(session, os.path.expanduser("~")))
     found = (files.read_or_none(p, files.TRANSCRIPT_LIMIT) for p in paths if p)
-    data = next((d for d in found if d is not None), None)
-    if data is not None:
+    data = next((d for d in found if d), None)  # an empty file holds nothing to show
+    if data:
         transcript = read_transcript(data)
     elif state:
         print("the transcript is gone or cannot be read: stored flags only, without detail or messages")
@@ -107,8 +116,8 @@ def do_pending(args, loaded):
     line = review.skipped_line(states)
     if line:
         print(line)
-    if not files.can_write(loaded.folder):
-        print("the flags folder cannot be written: the hook can record nothing")
+    if _cannot_record(loaded.folder):
+        print(_cannot_record(loaded.folder))
     for line in _errors(loaded):
         print(line)
 

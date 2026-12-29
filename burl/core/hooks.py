@@ -62,6 +62,11 @@ def error_lines(text):
     return [line for line in text.split("\n") if ERROR_RX.fullmatch(line)]
 
 
+def ours(text):
+    """Whether an error file holds nothing but error lines. Another program's file is left alone."""
+    return all(not line or ERROR_RX.fullmatch(line) for line in text.split("\n"))
+
+
 def _file(lines):
     return "".join(line + "\n" for line in lines)
 

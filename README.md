@@ -59,7 +59,7 @@ The flags folder is `flags.folder`, else `$XDG_STATE_HOME/burl`, else `~/.local/
 
 - The hook never blocks a session. It exits 0 with nothing on standard error, whatever happens, and prints only the reminder.
 - It calls no model, makes no network request and starts no process.
-- An error is recorded as one line in `errors.log` in the flags folder: time, event, the kind of error, and the burl file and line. No message, transcript path or input text. The newest 50 are kept, for 30 days at most.
+- An error is recorded as one line in `errors.log` in the flags folder: time, event, the kind of error, and the burl file and line. No message, transcript path or input text. The newest 50 are kept, for 30 days at most. An `errors.log` there that holds anything else is left as it is, and nothing is recorded.
 - `show` and `pending` show recorded errors. `pending` and `settings` say when the flags folder cannot be written, since then nothing could be recorded.
 - When the settings cannot be used, the error goes to the default flags folder.
 - In a headless session (`$CLAUDE_CODE_ENTRYPOINT` starts with `sdk`), and in one where a variable named in `flags.skip_when_set` is set, the hook does nothing.

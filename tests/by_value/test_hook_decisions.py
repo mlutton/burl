@@ -68,6 +68,11 @@ class ErrorLines(unittest.TestCase):
                           "2040-03-20T12:00:00.000Z Stop settings /etc/passwd:1", self.line()])
         self.assertEqual(core.error_lines(text), [self.line()])
 
+    def test_a_file_with_any_other_line_is_not_ours(self):
+        self.assertTrue(core.ours(""))
+        self.assertTrue(core.ours(self.line() + "\n"))
+        self.assertFalse(core.ours(self.line() + "\nsomething else\n"))
+
     def test_the_newest_are_kept(self):
         text = ""
         for i in range(core.MAX_ERRORS + 3):

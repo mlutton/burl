@@ -37,10 +37,10 @@ def moment(text):
     return datetime.strptime(text, TIME_FORMAT).replace(tzinfo=timezone.utc)
 
 
-def pick(wanted, current, stored):
+def pick(wanted, current, known):
     """(full session id, "") that wanted or else current names, or ("", why not).
 
-    stored: the ids of the stored sessions."""
+    known: the ids of the sessions that are stored or have a transcript."""
     wanted = wanted or current or ""
     if ID_RX.fullmatch(wanted):
         return wanted, ""
@@ -48,9 +48,9 @@ def pick(wanted, current, stored):
         return "", "no session id was given and $CLAUDE_CODE_SESSION_ID is not set"
     if not PREFIX_RX.fullmatch(wanted):
         return "", "that is not a session id or the first 8 or more characters of one"
-    found = [s for s in stored if s.startswith(wanted)]
+    found = [s for s in known if s.startswith(wanted)]
     if len(found) != 1:
-        return "", f"{len(found)} stored sessions start with {wanted}; one was needed"
+        return "", f"{len(found)} sessions start with {wanted}; one was needed"
     return found[0], ""
 
 

@@ -160,6 +160,36 @@ class Hook(Base):
         self.assertEqual(self.stored(), [f"{SESSION}.json", "errors.log", "notes.txt"])
         self.assertEqual(self.errors(), [kept])
 
+    def test_another_programs_error_file_is_left_alone(self):
+        self.store.mkdir(parents=True)
+        theirs = "2040-01-01 other app: something broke\n"
+        (self.store / "errors.log").write_text(theirs)
+        self.start()
+        self.hook("")
+        self.assertEqual((self.store / "errors.log").read_text(), theirs)
+        for command in ("pending", "settings"):
+            with self.subTest(command=command):
+                self.assertIn("is not burl's", self.cli(command))
+
+    def test_a_count_from_a_line_still_being_written_does_not_stay(self):
+        whole = lines(said("hi", when=self.yesterday), said("more", when=self.yesterday))
+        self.put(data=whole[:-20])
+        self.stop()
+        self.assertEqual(self.stored(), [f"{SESSION}.json"])
+        self.put(data=whole)
+        self.stop()
+        self.assertEqual(self.stored(), [])
+
+    def test_an_emptied_transcript_does_not_remove_the_stored_flags(self):
+        self.put()
+        self.stop()
+        self.put(data=b"")
+        self.stop()
+        self.assertEqual(self.stored(), [f"{SESSION}.json"])
+        shown = self.cli("show", SESSION)
+        self.assertIn("stored flags only", shown)
+        self.assertIn("flags: 3 failed", shown)
+
     def test_input_that_is_not_an_expected_event_is_recorded(self):
         for event in ("", "[]", "{", "null", "[" * 100_000, {"hook_event_name": "Stop"},
                       {"hook_event_name": "Stop", "session_id": "../x", "transcript_path": "/etc/passwd"},
@@ -336,6 +366,13 @@ class Cli(Base):
         self.put()
         self.assertIn("no, the other branch", self.cli("show", CLAUDE_CODE_SESSION_ID=SESSION))
         self.assertFalse(self.store.exists())
+
+    def test_a_short_id_finds_a_session_that_stored_nothing(self):
+        self.put(failures=0)
+        self.assertIn("no, the other branch", self.cli("show", "0a1b2c3d"))
+        self.cli("done", "0a1b2c3d")
+        self.put(OTHER)
+        self.assertIn("2 sessions start with", self.cli("show", "0a1b2c3d", code=1))
 
     def test_show_falls_back_to_the_stored_flags(self):
         path = self.put()

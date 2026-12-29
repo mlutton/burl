@@ -62,6 +62,8 @@ def _stop(folder, session, path):
     record = review.state_record(session, path, read_transcript(data), _now())
     if record:
         files.write_file(folder, f"{session}.json", json.dumps(record).encode())
+    elif data:  # a count from a line that was still being written must not stay
+        files.remove_state(folder, session)
 
 
 def _start(folders, folder):
